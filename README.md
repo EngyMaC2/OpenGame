@@ -374,10 +374,14 @@ python -m launcher -v list
 python -m launcher prepare "Example Game"
 python -m launcher prepare Example Game
 python -m launcher prepare "Example Game" --force
+python -m launcher prepare "Example Game" --full-offline
+python -m launcher prepare "Example Game" --bypass
 ```
 
 `--force` повторно запускает Steamless, даже если манифест говорит, что `.exe`
-уже распакован.
+уже распакован. `--full-offline` сразу создаёт `disable_networking.txt` и
+`disable_overlay.txt` (то же, что `strip`, без отдельной команды). `--bypass`
+копирует Steam API Check Bypass DLL из `config.json`.
 
 Что происходит по шагам:
 

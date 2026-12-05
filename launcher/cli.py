@@ -60,6 +60,16 @@ def build_parser() -> argparse.ArgumentParser:
     prepare = sub.add_parser("prepare", help="Подготовить игру: бэкап, Goldberg, Steamless.")
     prepare.add_argument("name", nargs="+", metavar="ИМЯ", help="Имя игры (можно без кавычек).")
     prepare.add_argument("--force", action="store_true", help="Повторно запустить Steamless.")
+    prepare.add_argument(
+        "--full-offline",
+        action="store_true",
+        help="Дополнительно создать offline/disable-флаги Goldberg.",
+    )
+    prepare.add_argument(
+        "--bypass",
+        action="store_true",
+        help="Скопировать Steam API Check Bypass DLL из config.json.",
+    )
 
     strip = sub.add_parser(
         "strip",
@@ -153,7 +163,13 @@ def cmd_list(config: AppConfig, args: argparse.Namespace) -> int:
 def cmd_prepare(config: AppConfig, args: argparse.Namespace) -> int:
     games = load_games(config.games_file)
     game = _resolve_game(games, args.name)
-    manifest = prepare_game(config, game, force=args.force)
+    manifest = prepare_game(
+        config,
+        game,
+        force=args.force,
+        full_offline=args.full_offline,
+        apply_bypass=args.bypass,
+    )
     print(
         f"[OK] Игра '{game.name}' подготовлена. "
         f"Архитектура: {manifest['architecture']}, "

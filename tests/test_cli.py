@@ -44,6 +44,20 @@ def test_prepare_and_run_via_cli(monkeypatch, config, game, capsys):
     assert "PID 4321" in output
 
 
+def test_prepare_full_offline_via_cli(monkeypatch, config, game, capsys):
+    write_config_files(config, [game])
+    fake, _ = fake_steamless_run()
+    monkeypatch.setattr("launcher.steamless.subprocess.run", fake)
+
+    code = _run(config, "prepare", "Test Game", "--full-offline")
+    capsys.readouterr()
+
+    assert code == 0
+    settings = game.game_dir / "steam_settings"
+    for name in ("offline.txt", "disable_networking.txt", "disable_overlay.txt"):
+        assert (settings / name).is_file()
+
+
 def test_unknown_game_returns_error(config, game, capsys):
     write_config_files(config, [game])
 
