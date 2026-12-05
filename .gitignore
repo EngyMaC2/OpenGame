@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# OpenGame runtime artifacts
+launcher/logs/*
+!launcher/logs/.gitkeep
+launcher/backups/*
+!launcher/backups/.gitkeep

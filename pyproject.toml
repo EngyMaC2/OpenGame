@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opengame-launcher"
+version = "1.2.0"
+description = "Offline launcher for Steam games you legally own (Steamless + Goldberg)"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+opengame = "launcher.cli:main"
+
+[tool.setuptools]
+packages = ["launcher"]
+
+[tool.setuptools.package-data]
+launcher = ["config.json", "games.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
