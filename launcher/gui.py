@@ -11,7 +11,13 @@ from .config import AppConfig, Game, append_game, load_games
 from .errors import LauncherError, ToolNotFoundError
 from .goldberg import find_goldberg_dlls
 from .logging_setup import LOGGER_NAME
-from .runner import is_prepared, prepare_game, restore_game, run_game
+from .runner import (
+    is_prepared,
+    prepare_game,
+    restore_game,
+    run_game,
+    strip_game,
+)
 from .steamless import find_steamless_cli
 
 logger = logging.getLogger(__name__)
@@ -108,6 +114,7 @@ class _LauncherApp:
         for label, command, width in (
             ("Запустить", self._on_run, 12),
             ("Подготовить", self._on_prepare, 14),
+            ("Полная очистка", self._on_strip, 18),
             ("Восстановить", self._on_restore, 14),
         ):
             button = tk.Button(actions, text=label, command=command, width=width)
@@ -192,6 +199,22 @@ class _LauncherApp:
         if game is not None:
             self._start("restore", game)
 
+    def _on_strip(self) -> None:
+        game = self._selected_game()
+        if game is None:
+            return
+        from tkinter import messagebox
+
+        confirmed = messagebox.askyesno(
+            "Полная очистка",
+            f"Выполнить полную очистку '{game.name}'?\n\n"
+            "Будут созданы offline.txt, disable_networking.txt и disable_overlay.txt. "
+            "Оригинальные EXE/DLL сохранятся в бэкапе.",
+            parent=self.root,
+        )
+        if confirmed:
+            self._start("strip", game)
+
     def _on_add_game(self) -> None:
         from tkinter import filedialog, messagebox, simpledialog
 
@@ -268,6 +291,15 @@ class _LauncherApp:
                     run_game(self.config, game)
                 elif action == "prepare" and game is not None:
                     prepare_game(self.config, game)
+                elif action == "strip" and game is not None:
+                    apply_bypass = bool(self.config.steam_api_bypass_dll)
+                    if apply_bypass and not self.config.steam_api_bypass_dll.is_file():
+                        logger.warning(
+                            "Steam API Check Bypass не найден: %s. Пропускаю.",
+                            self.config.steam_api_bypass_dll,
+                        )
+                        apply_bypass = False
+                    strip_game(self.config, game, apply_bypass=apply_bypass)
                 elif action == "restore" and game is not None:
                     restore_game(self.config, game)
                 elif action == "run" and game is not None:

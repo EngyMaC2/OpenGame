@@ -264,3 +264,35 @@ def test_append_game_rejects_non_exe(config, tmp_path):
 
     with pytest.raises(ConfigError, match="\\.exe"):
         append_game(config, name="Game", exe_path=path, app_id=1)
+
+
+def test_load_config_parses_bypass_dll(tmp_path):
+    bypass = tmp_path / "bypass" / "version.dll"
+    bypass.parent.mkdir()
+    bypass.write_bytes(b"proxy")
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps(
+            {
+                "steam_api_bypass_dll": "bypass/version.dll",
+                "steam_api_bypass_name": "version.dll",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    config = load_config(path)
+
+    assert config.steam_api_bypass_dll == bypass
+    assert config.steam_api_bypass_name == "version.dll"
+
+
+def test_load_config_rejects_reserved_bypass_name(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"steam_api_bypass_name": "steam_api64.dll"}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConfigError, match="steam_api"):
+        load_config(path)

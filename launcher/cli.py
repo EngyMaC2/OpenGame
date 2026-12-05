@@ -21,6 +21,7 @@ from .runner import (
     restore_game,
     run_all,
     run_game,
+    strip_game,
 )
 from .steamless import find_steamless_cli
 
@@ -59,6 +60,18 @@ def build_parser() -> argparse.ArgumentParser:
     prepare = sub.add_parser("prepare", help="Подготовить игру: бэкап, Goldberg, Steamless.")
     prepare.add_argument("name", nargs="+", metavar="ИМЯ", help="Имя игры (можно без кавычек).")
     prepare.add_argument("--force", action="store_true", help="Повторно запустить Steamless.")
+
+    strip = sub.add_parser(
+        "strip",
+        help="Полная офлайн-очистка: Steamless, Goldberg, offline/disable-флаги.",
+    )
+    strip.add_argument("name", nargs="+", metavar="ИМЯ", help="Имя игры (можно без кавычек).")
+    strip.add_argument("--force", action="store_true", help="Повторно запустить Steamless.")
+    strip.add_argument(
+        "--bypass",
+        action="store_true",
+        help="Скопировать Steam API Check Bypass DLL из config.json.",
+    )
 
     run = sub.add_parser("run", help="Запустить подготовленную игру.")
     run.add_argument("name", nargs="+", metavar="ИМЯ", help="Имя игры (можно без кавычек).")
@@ -150,6 +163,29 @@ def cmd_prepare(config: AppConfig, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_strip(config: AppConfig, args: argparse.Namespace) -> int:
+    games = load_games(config.games_file)
+    game = _resolve_game(games, args.name)
+    manifest = strip_game(
+        config,
+        game,
+        force=args.force,
+        apply_bypass=args.bypass,
+    )
+    settings = Path(manifest["game_dir"]) / "steam_settings"
+    print(
+        f"[OK] Игра '{game.name}' полностью переведена в офлайн-режим. "
+        f"EXE распакован: {'да' if manifest['exe_unpacked'] else 'нет'}, "
+        f"DLL: {', '.join(manifest['installed_dlls']) or 'нет'}, "
+        f"флаги: {settings}."
+    )
+    if not manifest.get("use_steamless"):
+        print("  [WARN] Steamless отключён (use_steamless=false), .exe не распаковывался.")
+    if manifest.get("steam_api_bypass"):
+        print(f"  [OK] Steam API Check Bypass: {manifest['steam_api_bypass']}.")
+    return 0
+
+
 def cmd_run(config: AppConfig, args: argparse.Namespace) -> int:
     games = load_games(config.games_file)
     game = _resolve_game(games, args.name)
@@ -228,6 +264,20 @@ def cmd_doctor(config: AppConfig, args: argparse.Namespace) -> int:
             if arch == "x64":
                 ok = False
 
+    if config.steam_api_bypass_dll is not None:
+        if config.steam_api_bypass_dll.is_file():
+            report(
+                "OK",
+                f"Steam API Check Bypass: {config.steam_api_bypass_dll} "
+                f"(как {config.steam_api_bypass_name})",
+            )
+        else:
+            report(
+                "WARN",
+                f"Steam API Check Bypass не найден: {config.steam_api_bypass_dll} "
+                "(strip --bypass будет недоступен)",
+            )
+
     try:
         games = load_games(config.games_file)
         report("OK", f"games.json: {len(games)} игр(ы)")
@@ -265,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {
         "list": cmd_list,
         "prepare": cmd_prepare,
+        "strip": cmd_strip,
         "run": cmd_run,
         "restore": cmd_restore,
         "prepare-all": cmd_prepare_all,

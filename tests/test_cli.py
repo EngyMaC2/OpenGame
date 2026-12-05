@@ -64,6 +64,21 @@ def test_run_without_prepare_returns_error(config, game, capsys):
     assert "не подготовлена" in output
 
 
+def test_strip_via_cli(monkeypatch, config, game, capsys):
+    write_config_files(config, [game])
+    fake, _ = fake_steamless_run()
+    monkeypatch.setattr("launcher.steamless.subprocess.run", fake)
+
+    code = _run(config, "strip", "Test Game")
+    output = capsys.readouterr().out
+
+    assert code == 0
+    assert "полностью переведена" in output
+    settings = game.game_dir / "steam_settings"
+    for name in ("offline.txt", "disable_networking.txt", "disable_overlay.txt"):
+        assert (settings / name).is_file()
+
+
 def test_restore_via_cli(monkeypatch, config, game, capsys):
     write_config_files(config, [game])
     fake, _ = fake_steamless_run()

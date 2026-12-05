@@ -18,6 +18,7 @@ small Tkinter app and a CLI.
 python -m pytest -q
 python -m launcher doctor
 python -m launcher list
+python -m launcher strip "Example Game"
 python OpenGame.py --console
 ```
 

@@ -9,7 +9,13 @@ from .autodetect import autodetect_config
 from .config import AppConfig, append_game, load_config, load_games, save_config
 from .errors import ConfigError, LauncherError
 from .logging_setup import setup_logging
-from .runner import is_prepared, prepare_game, restore_game, run_game
+from .runner import (
+    is_prepared,
+    prepare_game,
+    restore_game,
+    run_game,
+    strip_game,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +140,7 @@ def run_console(config: AppConfig) -> int:
         print("  2. Только подготовить")
         print("  3. Только запустить")
         print("  4. Восстановить оригиналы")
+        print("  5. Полная очистка (strip)")
         print("  0. Назад")
         try:
             action = input("Действие: ").strip()
@@ -160,6 +167,16 @@ def run_console(config: AppConfig) -> int:
                 )
                 for warning in report["warnings"]:
                     print(f"  [WARN] {warning}")
+            elif action == "5":
+                apply_bypass = bool(config.steam_api_bypass_dll)
+                if apply_bypass and not config.steam_api_bypass_dll.is_file():
+                    print(
+                        f"Bypass DLL не найден: {config.steam_api_bypass_dll}. "
+                        "Продолжаю без него."
+                    )
+                    apply_bypass = False
+                strip_game(config, game, apply_bypass=apply_bypass)
+                print("Полная очистка завершена.")
             elif action in {"", "0"}:
                 continue
             else:

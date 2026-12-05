@@ -22,11 +22,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "log_dir": r"D:\OPENGAME\launcher\logs",
     "games_file": "games.json",
     "steamless_timeout": 180,
+    "steam_api_bypass_dll": "",
+    "steam_api_bypass_name": "version.dll",
 }
 
 KNOWN_ENGINES = {"unity", "unreal", "godot", "gamemaker", "other", "unknown"}
 _TRUE_VALUES = {"true", "1", "yes", "y", "on", "да"}
 _FALSE_VALUES = {"false", "0", "no", "n", "off", "нет"}
+_RESERVED_BYPASS_NAMES = {
+    "steam_api.dll",
+    "steam_api64.dll",
+    "steamclient.dll",
+    "steamclient64.dll",
+}
 
 
 @dataclass
@@ -40,6 +48,8 @@ class AppConfig:
     log_dir: Path
     games_file: Path
     steamless_timeout: int = 180
+    steam_api_bypass_dll: Path | None = None
+    steam_api_bypass_name: str = "version.dll"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +59,10 @@ class AppConfig:
             "log_dir": str(self.log_dir),
             "games_file": str(self.games_file),
             "steamless_timeout": self.steamless_timeout,
+            "steam_api_bypass_dll": (
+                str(self.steam_api_bypass_dll) if self.steam_api_bypass_dll else ""
+            ),
+            "steam_api_bypass_name": self.steam_api_bypass_name,
         }
 
 
@@ -247,10 +261,39 @@ def load_config(path: str | os.PathLike[str] | None = None) -> AppConfig:
     if timeout <= 0:
         raise ConfigError("Параметр 'steamless_timeout' должен быть больше нуля.")
 
+    raw_bypass = merged.get("steam_api_bypass_dll", "")
+    if raw_bypass is None or (isinstance(raw_bypass, str) and not raw_bypass.strip()):
+        bypass_dll = None
+    elif not isinstance(raw_bypass, str):
+        raise ConfigError(
+            f"Параметр 'steam_api_bypass_dll' в {config_path} должен быть строкой с путём."
+        )
+    else:
+        bypass_dll = expand_path(raw_bypass, base_dir)
+
+    raw_bypass_name = merged.get("steam_api_bypass_name", "version.dll")
+    if not isinstance(raw_bypass_name, str) or not raw_bypass_name.strip():
+        raise ConfigError(
+            f"Параметр 'steam_api_bypass_name' в {config_path} должен быть непустой строкой."
+        )
+    bypass_name = raw_bypass_name.strip()
+    if Path(bypass_name).name != bypass_name or not bypass_name.lower().endswith(".dll"):
+        raise ConfigError(
+            "Параметр 'steam_api_bypass_name' должен быть именем .dll без пути, "
+            "например 'version.dll'."
+        )
+    if bypass_name.casefold() in _RESERVED_BYPASS_NAMES:
+        raise ConfigError(
+            "Параметр 'steam_api_bypass_name' не может совпадать с именем "
+            "steam_api/steamclient DLL — иначе Goldberg будет перезаписан."
+        )
+
     return AppConfig(
         config_path=config_path,
         games_file=games_file,
         steamless_timeout=timeout,
+        steam_api_bypass_dll=bypass_dll,
+        steam_api_bypass_name=bypass_name,
         **resolved,
     )
 

@@ -4,5 +4,7 @@
   "backup_dir": "D:\\OPENGAME\\launcher\\backups",
   "log_dir": "D:\\OPENGAME\\launcher\\logs",
   "games_file": "games.json",
-  "steamless_timeout": 180
+  "steamless_timeout": 180,
+  "steam_api_bypass_dll": "",
+  "steam_api_bypass_name": "version.dll"
 }

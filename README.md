@@ -5,7 +5,9 @@ CLI-лаунчер (с опциональным простым GUI на Tkinter)
 
 * **Steamless** — снимает обёртку SteamStub с `.exe`;
 * **Goldberg Steam Emulator** — подменяет `steam_api.dll` / `steam_api64.dll` и
-  создаёт локальную конфигурацию Steam.
+  создаёт локальную конфигурацию Steam;
+* команда **`strip`** — объединяет оба шага и добавляет полный офлайн-набор:
+  `offline.txt`, `disable_networking.txt`, `disable_overlay.txt`.
 
 > ## ⚠️ Юридический дисклеймер
 >
@@ -18,8 +20,8 @@ CLI-лаунчер (с опциональным простым GUI на Tkinter)
 > обходят серверную проверку лицензии.
 >
 > **Denuvo не поддерживается.** Steamless работает со SteamStub, а не с Denuvo,
-> VMProtect и другими системами. Не пытайтесь применять лаунчер к играм с
-> Denuvo — это не сработает.
+> VMProtect и другими системами. Лаунчер не содержит и не создаёт инструмент
+> обхода Denuvo; такие игры нужно запускать только официально через Steam.
 >
 > Перед первым запуском сохраните резервную копию игры. Лаунчер делает бэкапы
 > автоматически, но дополнительная копия не помешает.
@@ -41,6 +43,10 @@ python OpenGame.py
 * сделает бэкап, установит Goldberg, запустит Steamless;
 * запустит игру.
 
+Кнопка **«Полная очистка»** делает то же самое и дополнительно создаёт
+`steam_settings\disable_networking.txt` и `steam_settings\disable_overlay.txt`.
+Если в `config.json` указан Steam API Check Bypass DLL, он тоже копируется.
+
 Если игры ещё нет в списке, нажмите **«Добавить игру»** и укажите `.exe` и
 Steam AppID — запись появится в `launcher\games.json` автоматически.
 
@@ -50,6 +56,9 @@ Steam AppID — запись появится в `launcher\games.json` авто�
 ```bat
 python OpenGame.py --console
 ```
+
+В консольном меню полная очистка находится в пункте **5 «Полная очистка
+(strip)»**.
 
 ---
 
@@ -70,14 +79,19 @@ python OpenGame.py --console
 * Определение разрядности игры по PE-заголовку `.exe`, а при невозможности —
   по уже лежащим в папке DLL. 32-битные игры получают x86-файлы Goldberg,
   64-битные — x64.
-* Бэкап оригинальных DLL, `.exe`, `steam_appid.txt` и
-  `steam_settings\offline.txt` перед любыми изменениями.
+* Бэкап оригинальных DLL, `.exe`, `steam_appid.txt`, offline/disable-файлов и
+  bypass DLL перед любыми изменениями.
 * Создание `steam_appid.txt`, папки `steam_settings` и пустого
   `steam_settings\offline.txt`.
+* Команда `strip`: Steamless + Goldberg + `offline.txt` +
+  `disable_networking.txt` + `disable_overlay.txt` за один запуск.
+* Опциональный Steam API Check Bypass: если игра проверяет целостность DLL,
+  укажите путь к proxy-DLL в `config.json`, и `strip --bypass` скопирует её
+  рядом с `.exe`.
 * Запуск Steamless с корректной обработкой кодов возврата: сообщение
   «файл не защищён» не считается фатальной ошибкой.
-* Команды `prepare`, `run`, `restore`, массовые `prepare-all`, `run-all`,
-  `restore-all`, диагностика `doctor` и GUI `gui`.
+* Команды `prepare`, `strip`, `run`, `restore`, массовые `prepare-all`,
+  `run-all`, `restore-all`, диагностика `doctor` и GUI `gui`.
 * Логирование в консоль и в `launcher\logs\app.log` (ротация 5 МБ × 5 файлов).
 * Тесты на `pytest` с `tmp_path` и моками `subprocess.run` — реальный
   Steamless в тестах не запускается.
@@ -116,7 +130,7 @@ D:\OPENGAME\
 │  ├─ goldberg.py        # поиск DLL, установка эмулятора
 │  ├─ gui.py             # лёгкий Tkinter GUI
 │  ├─ logging_setup.py   # консоль + файл лога
-│  ├─ runner.py          # prepare / run / restore
+│  ├─ runner.py          # prepare / strip / run / restore
 │  ├─ steamless.py       # поиск и запуск Steamless
 │  ├─ utils.py           # общие помощники
 │  ├─ config.json        # глобальные настройки
@@ -132,7 +146,8 @@ D:\OPENGAME\
 │  ├─ test_config.py
 │  ├─ test_goldberg.py
 │  ├─ test_runner.py
-│  └─ test_steamless.py
+│  ├─ test_steamless.py
+│  └─ test_strip.py
 ├─ requirements.txt
 ├─ pyproject.toml
 └─ README.md
@@ -193,7 +208,9 @@ Goldberg обнаружены.
   "backup_dir": "D:\\OPENGAME\\launcher\\backups",
   "log_dir": "D:\\OPENGAME\\launcher\\logs",
   "games_file": "games.json",
-  "steamless_timeout": 180
+  "steamless_timeout": 180,
+  "steam_api_bypass_dll": "",
+  "steam_api_bypass_name": "version.dll"
 }
 ```
 
@@ -211,6 +228,14 @@ Goldberg обнаружены.
 | `log_dir` | да | Куда писать `app.log`. |
 | `games_file` | нет | Путь к `games.json`. По умолчанию рядом с `config.json`. |
 | `steamless_timeout` | нет | Таймаут Steamless в секундах (по умолчанию 180). |
+| `steam_api_bypass_dll` | нет | Путь к пользовательской proxy-DLL Steam API Check Bypass. Пусто — bypass не используется. |
+| `steam_api_bypass_name` | нет | Имя, под которым proxy-DLL копируется в игру (по умолчанию `version.dll`). |
+
+`steam_api_bypass_dll` нужен только для «капризных» игр, которые проверяют
+размер или хеш `steam_api64.dll`. Утилиту обхода нужно подготовить отдельно;
+лаунчер только копирует указанный DLL в папку игры и возвращает его в бэкап при
+`restore`. Имя не может совпадать с `steam_api*.dll` или `steamclient*.dll`,
+чтобы не перезаписать Goldberg.
 
 Особенности:
 
@@ -309,6 +334,14 @@ Goldberg обнаружены.
    python -m launcher run "Example Game"
    ```
 
+   Для полного офлайн-набора с `disable_networking.txt` и
+   `disable_overlay.txt`:
+
+   ```bat
+   python -m launcher strip "Example Game"
+   python -m launcher run "Example Game"
+   ```
+
 Если что-то пошло не так — верните оригиналы:
 
 ```bat
@@ -369,6 +402,43 @@ python -m launcher prepare "Example Game" --force
 `.exe` не защищён SteamStub), подготовка продолжится: в логе будет
 предупреждение, а основным останется оригинальный `.exe`.
 
+### `strip <имя>`
+
+Полная офлайн-очистка игры от зависимостей Steam. Команда делает всё, что
+`prepare`, и дополнительно включает жёсткий офлайн-режим:
+
+1. Steamless снимает SteamStub с `.exe` (если `use_steamless=true`).
+2. Goldberg заменяет `steam_api64.dll` / `steam_api.dll` и `steamclient*.dll`.
+3. Создаются `steam_appid.txt` и папка `steam_settings` с файлами:
+   * `offline.txt` — офлайн-режим Goldberg;
+   * `disable_networking.txt` — отключает сетевые функции эмулятора;
+   * `disable_overlay.txt` — отключает оверлей.
+4. Если указан `--bypass`, копируется Steam API Check Bypass DLL из
+   `steam_api_bypass_dll` (по умолчанию под именем `version.dll`).
+5. Всё, что было заменено или создано, фиксируется в `manifest.json`; `restore`
+   вернёт оригиналы и удалит созданные файлы.
+
+```bat
+python -m launcher strip "Example Game"
+python -m launcher strip "Example Game" --force
+python -m launcher strip "Example Game" --bypass
+```
+
+`--force` повторно запускает Steamless. `--bypass` требует, чтобы
+`steam_api_bypass_dll` в `config.json` указывал на существующий DLL. Если
+`use_goldberg=false`, команда завершится ошибкой: без эмулятора офлайн-флаги не
+имеют смысла.
+
+Denuvo, VMProtect и подобные системы `strip` не обходит. Для игр с Denuvo
+используйте только официальный запуск через Steam.
+
+После `strip` закройте Steam и запустите игру через
+`python -m launcher run "Example Game"` или напрямую `.exe`. Если игра проверяет
+целостность `steam_api64.dll` и отказывается стартовать, укажите совместимый
+Steam API Check Bypass DLL в `steam_api_bypass_dll` и повторите
+`strip --bypass`. Полностью «невидимой» для любых проверок лаунчер быть не может:
+некоторые игры требуют дополнительные файлы Goldberg в `steam_settings`.
+
 ### `run <имя>`
 
 Запускает игру, только если она подготовлена. Рабочая директория — `game_dir`,
@@ -422,9 +492,11 @@ python -m launcher doctor
 ### `gui`
 
 Простой Tkinter-интерфейс: список игр, кнопка **«Подготовить и запустить»**,
-а также «Запустить», «Подготовить», «Восстановить», «Добавить игру» и панель
-лога. Кнопка «Добавить игру» открывает выбор `.exe`, спрашивает название и
-AppID и сама дописывает запись в `games.json`.
+а также «Запустить», «Подготовить», «Полная очистка», «Восстановить»,
+«Добавить игру» и панель лога. «Полная очистка» вызывает `strip` и создаёт
+`disable_networking.txt` / `disable_overlay.txt`; если в `config.json` задан
+bypass DLL, он тоже копируется. Кнопка «Добавить игру» открывает выбор `.exe`,
+спрашивает название и AppID и сама дописывает запись в `games.json`.
 
 ```bat
 python OpenGame.py
@@ -463,7 +535,10 @@ backups\<slug>\
 │  ├─ Game.exe
 │  ├─ steam_api64.dll
 │  ├─ steam_appid.txt              (если был до подготовки)
-│  └─ steam_settings\offline.txt   (если был до подготовки)
+│  ├─ steam_settings\offline.txt   (если был до подготовки)
+│  ├─ steam_settings\disable_networking.txt  (если был)
+│  ├─ steam_settings\disable_overlay.txt     (если был)
+│  └─ version.dll                  (если был; имя зависит от bypass)
 └─ replaced\
    └─ 20261205-162000-prepare\
       └─ ...                        (что было заменено/удалено позже)
@@ -477,8 +552,9 @@ backups\<slug>\
 * оригинальные DLL и `.exe` копируются обратно;
 * текущий (модифицированный) `.exe` и другие заменяемые файлы сначала
   сохраняются в `replaced\...`;
-* созданные лаунчером `steam_appid.txt` и `steam_settings\offline.txt`
-  перемещаются в бэкап, пустая папка `steam_settings` удаляется (если в ней нет
+* созданные лаунчером `steam_appid.txt`, `steam_settings\offline.txt`,
+  `disable_networking.txt`, `disable_overlay.txt` и bypass DLL перемещаются в
+  бэкап, пустая папка `steam_settings` удаляется (если в ней нет
   пользовательских файлов);
 * `.exe.bak` удаляется только если оригинал уже лежит в `original\`;
 * `manifest.json` получает `"prepared": false` и отметку `restored_at`.
@@ -522,6 +598,8 @@ python -m pytest -q
 * поиск Release-сборки Steamless и обоих вариантов имени выходного файла;
 * поиск DLL Goldberg, определение x86/x64 по PE-заголовку;
 * бэкап и замена DLL, создание `steam_appid.txt` и `offline.txt`;
+* `strip`: `disable_networking.txt`, `disable_overlay.txt`, опциональный bypass
+  DLL и восстановление всех созданных файлов;
 * полный цикл `prepare` → `run` → `restore`, идемпотентность, `--force`,
   ошибки отсутствующих путей;
 * CLI-команды и коды возврата.
@@ -575,6 +653,17 @@ Steamless не запускается и игры не изменяются.
   вручную.
 * Denuvo и другие DRM не поддерживаются.
 * Запустите с `--wait`, чтобы увидеть код возврата, и посмотрите лог.
+
+### Игра не запускается после `strip`
+
+* Сначала проверьте те же пункты, что и для `prepare`.
+* Убедитесь, что в `steam_settings` лежат `offline.txt`,
+  `disable_networking.txt`, `disable_overlay.txt`.
+* Если игра проверяет хеш `steam_api64.dll`, настройте
+  `steam_api_bypass_dll` и повторите `strip --bypass`.
+* `doctor` покажет, найден ли bypass DLL.
+* Полного сокрытия следов Steam не гарантируется: некоторые игры требуют
+  дополнительные файлы Goldberg или правки `steam_settings`.
 
 ### «Игра не подготовлена»
 

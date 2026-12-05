@@ -164,6 +164,90 @@ def _replace_with(source: Path, destination: Path, backup_root: Path, reason: st
         raise PrepareError(f"Не удалось переместить {source} -> {destination}: {exc}") from exc
 
 
+def _write_empty_file(path: Path) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("", encoding="utf-8", newline="\n")
+    except PermissionError as exc:
+        raise PrepareError(
+            f"Нет прав на запись в {path.parent}. Закройте игру и Steam и повторите попытку."
+        ) from exc
+    except OSError as exc:
+        raise PrepareError(f"Не удалось записать {path}: {exc}") from exc
+
+
+def _ensure_empty_flag_file(
+    path: Path,
+    relative: str,
+    original_dir: Path,
+    created_files: list[str],
+    original_files: list[str],
+) -> None:
+    """Create an empty Goldberg flag file, backing up any user version first."""
+
+    backup = original_dir / relative
+    if path.exists():
+        if relative in created_files:
+            pass
+        elif backup.exists():
+            pass
+        else:
+            try:
+                has_content = bool(path.read_bytes().strip())
+            except OSError as exc:
+                raise PrepareError(f"Не удалось прочитать {path}: {exc}") from exc
+            if has_content:
+                _backup_copy(path, backup)
+                original_files.append(f"original/{relative}")
+                logger.info("Бэкап существующего %s: %s", relative, backup)
+            else:
+                created_files.append(relative)
+    else:
+        created_files.append(relative)
+    _write_empty_file(path)
+
+
+def _install_bypass(
+    config: AppConfig,
+    game_dir: Path,
+    original_dir: Path,
+    backup_root: Path,
+    installed_dlls: list[str],
+    original_dlls: list[str],
+    created_dlls: list[str],
+) -> str:
+    source = config.steam_api_bypass_dll
+    if source is None:
+        raise PrepareError(
+            "Steam API Check Bypass не настроен: укажите путь к DLL в "
+            "'steam_api_bypass_dll' внутри config.json."
+        )
+    if not source.is_file():
+        raise PrepareError(f"Файл Steam API Check Bypass не найден: {source}")
+
+    target_name = config.steam_api_bypass_name
+    target = game_dir / target_name
+    original = original_dir / target_name
+    if target.exists():
+        if not original.exists():
+            if same_content(target, source):
+                logger.debug("%s уже совпадает с bypass DLL, бэкап не нужен.", target_name)
+            else:
+                _backup_copy(target, original)
+                relative = f"original/{target_name}"
+                if relative not in original_dlls:
+                    original_dlls.append(relative)
+                logger.info("Бэкап существующего %s: %s", target_name, original)
+    elif target_name not in created_dlls:
+        created_dlls.append(target_name)
+
+    _copy_into_place(source, target, backup_root, "strip-bypass")
+    if target_name not in installed_dlls:
+        installed_dlls.append(target_name)
+    logger.info("Установлен Steam API Check Bypass: %s -> %s", source.name, target)
+    return target_name
+
+
 def _union(first: Iterable[str], second: Iterable[str]) -> list[str]:
     result = list(first)
     for item in second:
@@ -190,8 +274,20 @@ def _discover_original_backups(original_dir: Path) -> tuple[list[str], list[str]
     return dlls, files
 
 
-def prepare_game(config: AppConfig, game: Game, force: bool = False) -> dict[str, Any]:
-    """Install Goldberg, create local Steam config and optionally unwrap the EXE."""
+def prepare_game(
+    config: AppConfig,
+    game: Game,
+    force: bool = False,
+    *,
+    full_offline: bool = False,
+    apply_bypass: bool = False,
+) -> dict[str, Any]:
+    """Install Goldberg, create local Steam config and optionally unwrap the EXE.
+
+    ``full_offline`` additionally creates ``disable_networking.txt`` and
+    ``disable_overlay.txt``. ``apply_bypass`` copies the configured Steam API
+    Check Bypass DLL into the game directory.
+    """
 
     logger.info("=== Подготовка игры '%s' ===", game.name)
     exe_path = _resolve_exe(game)
@@ -261,6 +357,48 @@ def prepare_game(config: AppConfig, game: Game, force: bool = False) -> dict[str
     else:
         logger.info("Goldberg отключён для '%s' (use_goldberg=false).", game.name)
 
+    if full_offline:
+        if not game.use_goldberg:
+            raise PrepareError(
+                "Полная офлайн-очистка требует use_goldberg=true: "
+                "без Goldberg файлы disable_networking.txt/disable_overlay.txt не применяются."
+            )
+        for relative in (
+            "steam_settings/offline.txt",
+            "steam_settings/disable_networking.txt",
+            "steam_settings/disable_overlay.txt",
+        ):
+            _ensure_empty_flag_file(
+                game.game_dir / relative,
+                relative,
+                original_dir,
+                created_files,
+                original_files,
+            )
+        logger.info(
+            "Созданы флаги полного офлайн-режима: offline.txt, "
+            "disable_networking.txt, disable_overlay.txt."
+        )
+
+    bypass_name: str | None = None
+    if apply_bypass:
+        if not game.use_goldberg:
+            raise PrepareError(
+                "Steam API Check Bypass требует use_goldberg=true: "
+                "сначала нужен установленный Goldberg."
+            )
+        bypass_name = _install_bypass(
+            config,
+            game.game_dir,
+            original_dir,
+            backup_root,
+            installed_dlls,
+            original_dlls,
+            created_dlls,
+        )
+    elif old_prepared and old_manifest:
+        bypass_name = old_manifest.get("steam_api_bypass")
+
     if game.use_steamless:
         if unpacked and not force:
             logger.info(
@@ -308,6 +446,9 @@ def prepare_game(config: AppConfig, game: Game, force: bool = False) -> dict[str
         "architecture": architecture or detect_architecture(game.game_dir, game.exe),
         "use_steamless": game.use_steamless,
         "use_goldberg": game.use_goldberg,
+        "full_offline": full_offline
+        or bool(old_prepared and old_manifest and old_manifest.get("full_offline")),
+        "steam_api_bypass": bypass_name,
         "steamless_exe": steamless_path_value,
         "exe_unpacked": unpacked,
         "original_exe_backup": f"original/{exe_path.name}",
@@ -323,11 +464,59 @@ def prepare_game(config: AppConfig, game: Game, force: bool = False) -> dict[str
     }
     _write_manifest(config, game, manifest)
     logger.info(
-        "Игра '%s' подготовлена. Архитектура: %s, EXE распакован: %s, DLL: %s.",
+        "Игра '%s' подготовлена. Архитектура: %s, EXE распакован: %s, DLL: %s, "
+        "полный офлайн: %s.",
         game.name,
         manifest["architecture"],
         "да" if unpacked else "нет",
         ", ".join(installed_dlls) if installed_dlls else "нет",
+        "да" if manifest["full_offline"] else "нет",
+    )
+    return manifest
+
+
+def strip_game(
+    config: AppConfig,
+    game: Game,
+    *,
+    force: bool = False,
+    apply_bypass: bool = False,
+) -> dict[str, Any]:
+    """Fully strip Steam dependencies: Steamless, Goldberg, offline flags."""
+
+    logger.info("=== Полная очистка от Steam: '%s' ===", game.name)
+    if not game.use_goldberg:
+        raise PrepareError(
+            "strip требует use_goldberg=true: иначе нельзя заменить Steam API "
+            "и включить офлайн-флаги."
+        )
+    if not game.use_steamless:
+        logger.warning(
+            "use_steamless=false: Steamless не будет запущен, .exe останется без распаковки."
+        )
+    if apply_bypass:
+        if config.steam_api_bypass_dll is None:
+            raise PrepareError(
+                "Steam API Check Bypass не настроен: укажите путь к DLL в "
+                "'steam_api_bypass_dll' внутри config.json."
+            )
+        if not config.steam_api_bypass_dll.is_file():
+            raise PrepareError(
+                f"Файл Steam API Check Bypass не найден: {config.steam_api_bypass_dll}"
+            )
+    manifest = prepare_game(
+        config,
+        game,
+        force=force,
+        full_offline=True,
+        apply_bypass=apply_bypass,
+    )
+    logger.info(
+        "Игра '%s' переведена в полный офлайн-режим: Steamless=%s, Goldberg=%s, "
+        "offline.txt/disable_networking.txt/disable_overlay.txt=да.",
+        game.name,
+        "да" if manifest.get("use_steamless") else "нет",
+        "да" if manifest.get("use_goldberg") else "нет",
     )
     return manifest
 
@@ -402,7 +591,7 @@ def restore_game(config: AppConfig, game: Game) -> dict[str, Any]:
         if target.exists():
             _preserve_file(target, backup_root, "restore-removed")
             report["removed_installed"].append(name)
-            logger.info("Удалён установленный Goldberg %s (копия сохранена).", name)
+            logger.info("Удалён установленный лаунчером DLL %s (копия сохранена).", name)
 
     created_files = [str(item).replace("\\", "/") for item in manifest.get("created_files", [])]
     for relative in created_files:
