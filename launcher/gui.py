@@ -1,15 +1,18 @@
-"""Optional minimal Tkinter GUI for the launcher."""
+"""Lightweight Tkinter UI for OpenGame Launcher."""
 
 from __future__ import annotations
 
 import logging
 import queue
 import threading
+from pathlib import Path
 
-from .config import AppConfig, Game, load_games
-from .errors import LauncherError
+from .config import AppConfig, Game, append_game, load_games
+from .errors import LauncherError, ToolNotFoundError
+from .goldberg import find_goldberg_dlls
 from .logging_setup import LOGGER_NAME
 from .runner import is_prepared, prepare_game, restore_game, run_game
+from .steamless import find_steamless_cli
 
 logger = logging.getLogger(__name__)
 
@@ -32,15 +35,19 @@ class _LauncherApp:
         self.config = config
         self.games = games
         self.busy = False
+        self.closed = False
         self.log_queue: "queue.Queue[str]" = queue.Queue()
+        self.tools_status = self._detect_tools()
 
         self.root = tk.Tk()
         self.root.title("OpenGame Launcher")
-        self.root.geometry("1000x640")
+        self.root.geometry("960x600")
         self.root.minsize(760, 480)
 
         self.handler = _QueueHandler(self.log_queue)
-        self.handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", "%H:%M:%S"))
+        self.handler.setFormatter(
+            logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", "%H:%M:%S")
+        )
         logging.getLogger(LOGGER_NAME).addHandler(self.handler)
 
         self._build()
@@ -52,7 +59,11 @@ class _LauncherApp:
         tk = self.tk
         top = tk.Frame(self.root, padx=8, pady=6)
         top.pack(fill="x")
-        tk.Label(top, text="Игры:", font=("Segoe UI", 10, "bold")).pack(side="left")
+        tk.Label(
+            top,
+            text="Выберите игру и нажмите «Подготовить и запустить»",
+            font=("Segoe UI", 10, "bold"),
+        ).pack(side="left")
         self.status = tk.StringVar(value="Готово")
         tk.Label(top, textvariable=self.status, anchor="e").pack(side="right")
 
@@ -65,43 +76,90 @@ class _LauncherApp:
         self.listbox = tk.Listbox(left, yscrollcommand=scroll.set, activestyle="dotbox")
         self.listbox.pack(side="left", fill="both", expand=True)
         scroll.configure(command=self.listbox.yview)
-        self.listbox.bind("<Double-Button-1>", lambda _event: self._on_run())
+        self.listbox.bind("<Double-Button-1>", lambda _event: self._on_prepare_and_run())
         paned.add(left, minsize=320, stretch="always")
 
         right = tk.Frame(paned)
         log_scroll = tk.Scrollbar(right)
         log_scroll.pack(side="right", fill="y")
-        self.log_text = tk.Text(right, wrap="word", state="disabled", background="#111", foreground="#ddd")
+        self.log_text = tk.Text(
+            right, wrap="word", state="disabled", background="#111", foreground="#ddd"
+        )
         self.log_text.pack(side="left", fill="both", expand=True)
         log_scroll.configure(command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=log_scroll.set)
         paned.add(right, minsize=380, stretch="always")
 
-        buttons = tk.Frame(self.root, padx=8, pady=8)
-        buttons.pack(fill="x")
+        actions = tk.Frame(self.root, padx=8, pady=6)
+        actions.pack(fill="x")
         self.buttons: list = []
-        for label, command in (
-            ("Подготовить", self._on_prepare),
-            ("Запустить", self._on_run),
-            ("Восстановить", self._on_restore),
-            ("Подготовить все", self._on_prepare_all),
-            ("Обновить", self._refresh),
-            ("Выход", self._close),
+        self.primary = tk.Button(
+            actions,
+            text="Подготовить и запустить",
+            command=self._on_prepare_and_run,
+            width=24,
+            bg="#1f6f3f",
+            fg="white",
+            activebackground="#2e8b57",
+            activeforeground="white",
+        )
+        self.primary.pack(side="left", padx=3)
+        self.buttons.append(self.primary)
+        for label, command, width in (
+            ("Запустить", self._on_run, 12),
+            ("Подготовить", self._on_prepare, 14),
+            ("Восстановить", self._on_restore, 14),
         ):
-            button = tk.Button(buttons, text=label, command=command, width=16)
+            button = tk.Button(actions, text=label, command=command, width=width)
             button.pack(side="left", padx=3)
             self.buttons.append(button)
 
+        secondary = tk.Frame(self.root, padx=8, pady=4)
+        secondary.pack(fill="x")
+        for label, command, width in (
+            ("Добавить игру", self._on_add_game, 16),
+            ("Обновить", self._refresh, 12),
+            ("Выход", self._close, 12),
+        ):
+            button = tk.Button(secondary, text=label, command=command, width=width)
+            button.pack(side="left", padx=3)
+            self.buttons.append(button)
+        self.tools_var = tk.StringVar(value=self.tools_status)
+        tk.Label(secondary, textvariable=self.tools_var, anchor="e").pack(side="right")
+
+    def _detect_tools(self) -> str:
+        parts: list[str] = []
+        try:
+            find_steamless_cli(self.config.steamless_dir)
+            parts.append("Steamless: OK")
+        except ToolNotFoundError:
+            parts.append("Steamless: не найден")
+
+        for arch in ("x64", "x86"):
+            try:
+                find_goldberg_dlls(self.config.goldberg_dir, arch)
+                parts.append(f"Goldberg {arch}: OK")
+                break
+            except ToolNotFoundError:
+                continue
+        else:
+            parts.append("Goldberg: не найден")
+        return " | ".join(parts)
+
     def _refresh(self) -> None:
         selection = self.listbox.curselection()
+        selected_index = selection[0] if selection else 0
         self.listbox.delete(0, "end")
         for game in self.games:
             status = "подготовлена" if is_prepared(self.config, game) else "не подготовлена"
             self.listbox.insert("end", f"{game.name}  —  {status}  [AppID {game.app_id}]")
-        if selection and selection[0] < len(self.games):
-            self.listbox.selection_set(selection[0])
-        if not self.games:
-            self.listbox.insert("end", "Список игр пуст — заполните games.json")
+        if self.games:
+            if selected_index >= len(self.games):
+                selected_index = 0
+            self.listbox.selection_set(selected_index)
+            self.listbox.see(selected_index)
+        else:
+            self.listbox.insert("end", "Список игр пуст — нажмите «Добавить игру»")
         self.status.set(f"Игр: {len(self.games)}")
 
     def _selected_game(self) -> Game | None:
@@ -113,6 +171,11 @@ class _LauncherApp:
         if index >= len(self.games):
             return None
         return self.games[index]
+
+    def _on_prepare_and_run(self) -> None:
+        game = self._selected_game()
+        if game is not None:
+            self._start("prepare-run", game)
 
     def _on_prepare(self) -> None:
         game = self._selected_game()
@@ -129,9 +192,65 @@ class _LauncherApp:
         if game is not None:
             self._start("restore", game)
 
-    def _on_prepare_all(self) -> None:
-        if self.games:
-            self._start("prepare-all", None)
+    def _on_add_game(self) -> None:
+        from tkinter import filedialog, messagebox, simpledialog
+
+        selected = filedialog.askopenfilename(
+            title="Выберите .exe игры",
+            filetypes=(("Исполняемые файлы", "*.exe"), ("Все файлы", "*.*")),
+        )
+        if not selected:
+            return
+        exe_path = Path(selected)
+        name = simpledialog.askstring(
+            "Название игры",
+            "Введите название игры:",
+            initialvalue=exe_path.stem,
+            parent=self.root,
+        )
+        if not name:
+            return
+        app_id = simpledialog.askinteger(
+            "Steam AppID",
+            "Введите числовой AppID (из URL страницы игры в Steam):",
+            parent=self.root,
+            minvalue=0,
+            maxvalue=2**31 - 1,
+        )
+        if app_id is None:
+            return
+        use_steamless = messagebox.askyesno(
+            "Steamless",
+            "Снимать защиту SteamStub через Steamless?",
+            parent=self.root,
+        )
+        use_goldberg = messagebox.askyesno(
+            "Goldberg",
+            "Установить эмулятор Goldberg?",
+            parent=self.root,
+        )
+        try:
+            game = append_game(
+                self.config,
+                name=name,
+                exe_path=exe_path,
+                app_id=app_id,
+                use_steamless=use_steamless,
+                use_goldberg=use_goldberg,
+            )
+        except LauncherError as exc:
+            messagebox.showerror("Ошибка", str(exc), parent=self.root)
+            return
+
+        self.games = load_games(self.config.games_file)
+        self._refresh()
+        for index, item in enumerate(self.games):
+            if item.name == game.name:
+                self.listbox.selection_clear(0, "end")
+                self.listbox.selection_set(index)
+                self.listbox.see(index)
+                break
+        self.status.set(f"Добавлена игра: {game.name}")
 
     def _start(self, action: str, game: Game | None) -> None:
         if self.busy:
@@ -143,28 +262,31 @@ class _LauncherApp:
 
         def worker() -> None:
             try:
-                if action == "prepare" and game is not None:
+                if action == "prepare-run" and game is not None:
+                    if not is_prepared(self.config, game):
+                        prepare_game(self.config, game)
+                    run_game(self.config, game)
+                elif action == "prepare" and game is not None:
                     prepare_game(self.config, game)
                 elif action == "restore" and game is not None:
                     restore_game(self.config, game)
                 elif action == "run" and game is not None:
                     run_game(self.config, game)
-                elif action == "prepare-all":
-                    for item in self.games:
-                        try:
-                            prepare_game(self.config, item)
-                        except LauncherError as exc:
-                            logger.error("Не удалось подготовить '%s': %s", item.name, exc)
             except LauncherError as exc:
                 logger.error("%s", exc)
             except Exception:  # noqa: BLE001 - keep the UI alive
                 logger.exception("Непредвиденная ошибка.")
             finally:
-                self.root.after(0, self._finish)
+                try:
+                    self.root.after(0, self._finish)
+                except Exception:  # noqa: BLE001 - window may already be closed
+                    pass
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _finish(self) -> None:
+        if self.closed:
+            return
         self.busy = False
         for button in self.buttons:
             button.configure(state="normal")
@@ -172,6 +294,8 @@ class _LauncherApp:
         self._refresh()
 
     def _poll_logs(self) -> None:
+        if self.closed:
+            return
         lines: list[str] = []
         for _ in range(200):
             try:
@@ -186,6 +310,9 @@ class _LauncherApp:
         self.root.after(200, self._poll_logs)
 
     def _close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
         logging.getLogger(LOGGER_NAME).removeHandler(self.handler)
         self.root.destroy()
 
@@ -193,18 +320,18 @@ class _LauncherApp:
         self.root.mainloop()
 
 
-def run_gui(config: AppConfig) -> int:
+def run_gui(config: AppConfig, games: list[Game] | None = None) -> int:
     try:
         import tkinter as tk
     except ImportError:
         print(
             "Tkinter не установлен. Установите пакет python3-tk (Linux) "
-            "или используйте CLI-команды."
+            "или используйте консольный режим."
         )
         return 1
 
     try:
-        games = load_games(config.games_file)
+        games = games if games is not None else load_games(config.games_file)
     except LauncherError as exc:
         print(f"Не удалось загрузить список игр: {exc}")
         return 1

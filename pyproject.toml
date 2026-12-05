@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opengame-launcher"
-version = "1.0.0"
+version = "1.1.0"
 description = "Offline launcher for Steam games you legally own (Steamless + Goldberg)"
 requires-python = ">=3.10"
 dependencies = []

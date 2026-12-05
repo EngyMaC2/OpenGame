@@ -26,8 +26,41 @@ CLI-лаунчер (с опциональным простым GUI на Tkinter)
 
 ---
 
+## Запуск одним файлом
+
+```bat
+cd /d D:\OPENGAME
+python OpenGame.py
+```
+
+Откроется окно со списком игр. Выберите игру и нажмите
+**«Подготовить и запустить»** — лаунчер сам:
+
+* найдёт `Steamless-master` и `goldberg_emulator-master` рядом с `OpenGame.py`;
+* при необходимости обновит пути в `launcher\config.json`;
+* сделает бэкап, установит Goldberg, запустит Steamless;
+* запустит игру.
+
+Если игры ещё нет в списке, нажмите **«Добавить игру»** и укажите `.exe` и
+Steam AppID — запись появится в `launcher\games.json` автоматически.
+
+`OpenGame.py` — тонкая точка входа, весь код лежит в пакете `launcher`.
+Если Tkinter недоступен, тот же сценарий работает в консольном меню:
+
+```bat
+python OpenGame.py --console
+```
+
+---
+
 ## Возможности
 
+* Запуск одним файлом `python OpenGame.py`: окно выбора игры и кнопка
+  **«Подготовить и запустить»**.
+* Автопоиск папок `Steamless-master` и `goldberg_emulator-master` рядом с
+  проектом; при необходимости `config.json` обновляется сам.
+* Добавление игры через GUI: выбор `.exe`, название и AppID без ручного
+  редактирования `games.json`.
 * Рекурсивный поиск `Steamless.CLI.exe` внутри `Steamless-master` — путь может
   отличаться в зависимости от версии сборки (`bin\Release\net8.0`,
   `bin\Release\net6.0`, `bin\Debug\net6.0` и т. д.). Выбирается Release-сборка
@@ -71,25 +104,30 @@ CLI-лаунчер (с опциональным простым GUI на Tkinter)
 
 ```
 D:\OPENGAME\
+├─ OpenGame.py           # один файл для запуска приложения
 ├─ launcher\
 │  ├─ __init__.py
 │  ├─ __main__.py
-│  ├─ cli.py            # argparse-команды
-│  ├─ config.py         # config.json и games.json
-│  ├─ errors.py         # понятные пользователю исключения
-│  ├─ goldberg.py       # поиск DLL, установка эмулятора
-│  ├─ gui.py            # опциональный Tkinter GUI
-│  ├─ logging_setup.py  # консоль + файл лога
-│  ├─ runner.py         # prepare / run / restore
-│  ├─ steamless.py      # поиск и запуск Steamless
-│  ├─ utils.py          # общие помощники
-│  ├─ config.json       # глобальные настройки
-│  ├─ games.json        # список игр
-│  ├─ backups\          # бэкапы (создаётся автоматически)
-│  └─ logs\             # app.log (создаётся автоматически)
+│  ├─ app.py             # автозапуск, автопоиск путей, консольное меню
+│  ├─ autodetect.py      # поиск Steamless-master и goldberg_emulator-master
+│  ├─ cli.py             # argparse-команды
+│  ├─ config.py          # config.json и games.json
+│  ├─ errors.py          # понятные пользователю исключения
+│  ├─ goldberg.py        # поиск DLL, установка эмулятора
+│  ├─ gui.py             # лёгкий Tkinter GUI
+│  ├─ logging_setup.py   # консоль + файл лога
+│  ├─ runner.py          # prepare / run / restore
+│  ├─ steamless.py       # поиск и запуск Steamless
+│  ├─ utils.py           # общие помощники
+│  ├─ config.json        # глобальные настройки
+│  ├─ games.json         # список игр
+│  ├─ backups\           # бэкапы (создаётся автоматически)
+│  └─ logs\              # app.log (создаётся автоматически)
 ├─ tests\
 │  ├─ conftest.py
 │  ├─ helpers.py
+│  ├─ test_app.py
+│  ├─ test_autodetect.py
 │  ├─ test_cli.py
 │  ├─ test_config.py
 │  ├─ test_goldberg.py
@@ -126,6 +164,12 @@ pip install -r requirements.txt
 Для работы достаточно стандартной библиотеки. `pip install` нужен только чтобы
 поставить `pytest` для тестов.
 
+Запустите приложение:
+
+```bat
+python OpenGame.py
+```
+
 Проверьте, что утилиты собраны:
 
 ```bat
@@ -152,6 +196,12 @@ Goldberg обнаружены.
   "steamless_timeout": 180
 }
 ```
+
+При запуске `OpenGame.py` лаунчер проверяет эти пути. Если папка не найдена или
+в ней нет нужных файлов, он ищет каталоги с `steamless`/`goldberg` в имени рядом
+с `OpenGame.py` (до трёх уровней вложенности) и обновляет `config.json`. Поэтому
+в типичном случае `D:\OPENGAME\Steamless-master` и
+`D:\OPENGAME\goldberg_emulator-master` ничего заполнять не нужно.
 
 | Параметр | Обязателен | Описание |
 |---|---|---|
@@ -232,25 +282,30 @@ Goldberg обнаружены.
 2. Соберите Goldberg под x64 и/или x86. В его папке `release` должны появиться
    `steam_api64.dll`, `steamclient64.dll` (и/или 32-битные версии).
 
-3. Заполните `launcher\config.json` и `launcher\games.json`.
-
-4. Проверьте окружение:
+3. Запустите приложение:
 
    ```bat
    cd /d D:\OPENGAME
+   python OpenGame.py
+   ```
+
+4. Если список игр пуст, нажмите **«Добавить игру»**, выберите `.exe` и укажите
+   Steam AppID. Запись сохранится в `launcher\games.json`.
+
+5. Выберите игру и нажмите **«Подготовить и запустить»**. Лаунчер сам сделает
+   бэкап, установит Goldberg, запустит Steamless и откроет игру.
+
+6. При необходимости проверьте окружение и список из консоли:
+
+   ```bat
    python -m launcher doctor
    python -m launcher list
    ```
 
-5. Подготовьте игру:
+7. Ручной сценарий через CLI тоже доступен:
 
    ```bat
    python -m launcher prepare "Example Game"
-   ```
-
-6. Запустите:
-
-   ```bat
    python -m launcher run "Example Game"
    ```
 
@@ -366,15 +421,24 @@ python -m launcher doctor
 
 ### `gui`
 
-Простой Tkinter-интерфейс: список игр, кнопки «Подготовить», «Запустить»,
-«Восстановить», «Подготовить все», панель лога.
+Простой Tkinter-интерфейс: список игр, кнопка **«Подготовить и запустить»**,
+а также «Запустить», «Подготовить», «Восстановить», «Добавить игру» и панель
+лога. Кнопка «Добавить игру» открывает выбор `.exe`, спрашивает название и
+AppID и сама дописывает запись в `games.json`.
+
+```bat
+python OpenGame.py
+```
+
+То же окно можно открыть через CLI:
 
 ```bat
 python -m launcher gui
 ```
 
 GUI выполняет операции в фоновом потоке, поэтому окно не зависает. Если Tkinter
-не установлен, команда выведет понятное сообщение и завершится с кодом `1`.
+не установлен или нет дисплея, `OpenGame.py` автоматически переходит в
+консольное меню (`python OpenGame.py --console`).
 
 ### Глобальные параметры
 

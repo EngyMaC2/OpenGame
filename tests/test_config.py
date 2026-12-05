@@ -9,6 +9,7 @@ import pytest
 from launcher.config import (
     DEFAULT_CONFIG,
     Game,
+    append_game,
     find_game,
     load_config,
     load_games,
@@ -224,3 +225,42 @@ def test_find_game_on_empty_list(tmp_path):
 def test_game_exe_path_property(tmp_path):
     game = Game(name="A", game_dir=tmp_path, exe="bin/A.exe", app_id=1)
     assert game.exe_path == tmp_path / "bin" / "A.exe"
+
+
+def test_append_game_writes_entry(config, tmp_path):
+    game_dir = tmp_path / "My Game"
+    game_dir.mkdir()
+    exe_path = game_dir / "MyGame.exe"
+    exe_path.write_bytes(b"MZ")
+
+    game = append_game(config, name="My Game", exe_path=exe_path, app_id=123)
+
+    assert game.game_dir == game_dir.resolve()
+    assert game.exe == "MyGame.exe"
+    games = load_games(config.games_file)
+    assert [item.name for item in games] == ["My Game"]
+    data = json.loads(config.games_file.read_text(encoding="utf-8"))
+    assert data["games"][0]["app_id"] == 123
+    assert data["games"][0]["use_steamless"] is True
+
+
+def test_append_game_rejects_duplicate(config, tmp_path):
+    exe_path = tmp_path / "Game.exe"
+    exe_path.write_bytes(b"MZ")
+    append_game(config, name="Game", exe_path=exe_path, app_id=1)
+
+    with pytest.raises(ConfigError, match="уже существует"):
+        append_game(config, name="game", exe_path=exe_path, app_id=2)
+
+
+def test_append_game_rejects_missing_exe(config, tmp_path):
+    with pytest.raises(ConfigError, match="не найден"):
+        append_game(config, name="Game", exe_path=tmp_path / "Missing.exe", app_id=1)
+
+
+def test_append_game_rejects_non_exe(config, tmp_path):
+    path = tmp_path / "readme.txt"
+    path.write_text("text", encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="\\.exe"):
+        append_game(config, name="Game", exe_path=path, app_id=1)

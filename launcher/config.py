@@ -68,6 +68,17 @@ class Game:
     def exe_path(self) -> Path:
         return self.game_dir / self.exe
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "game_dir": str(self.game_dir),
+            "exe": self.exe,
+            "app_id": self.app_id,
+            "engine": self.engine,
+            "use_steamless": self.use_steamless,
+            "use_goldberg": self.use_goldberg,
+        }
+
     @classmethod
     def from_dict(cls, data: Any, *, index: int, base_dir: Path) -> "Game":
         where = f"Элемент games.json #{index + 1}"
@@ -312,3 +323,46 @@ def find_game(games: Iterable[Game], name: str) -> Game:
     if suggestions:
         message += f" Возможно, вы имели в виду: {', '.join(suggestions)}."
     raise GameNotFoundError(message)
+
+
+def append_game(
+    config: AppConfig,
+    *,
+    name: str,
+    exe_path: str | os.PathLike[str],
+    app_id: int,
+    engine: str = "unknown",
+    use_steamless: bool = True,
+    use_goldberg: bool = True,
+) -> Game:
+    """Append a game selected by the user to games.json."""
+
+    exe_path = Path(exe_path).expanduser()
+    if not exe_path.is_file():
+        raise ConfigError(f"Исполняемый файл не найден: {exe_path}")
+    if exe_path.suffix.lower() != ".exe":
+        raise ConfigError(f"Выбранный файл не является .exe: {exe_path.name}")
+
+    exe_path = exe_path.resolve()
+    name = name.strip()
+    if not name:
+        raise ConfigError("Имя игры не может быть пустым.")
+
+    games = load_games(config.games_file)
+    if any(game.name.casefold() == name.casefold() for game in games):
+        raise ConfigError(f"Игра с именем '{name}' уже существует в {config.games_file}.")
+
+    data = {
+        "name": name,
+        "game_dir": str(exe_path.parent),
+        "exe": exe_path.name,
+        "app_id": app_id,
+        "engine": engine,
+        "use_steamless": use_steamless,
+        "use_goldberg": use_goldberg,
+    }
+    game = Game.from_dict(data, index=len(games), base_dir=config.games_file.parent)
+    games.append(game)
+    _write_json(config.games_file, {"games": [item.to_dict() for item in games]})
+    logger.info("В games.json добавлена игра '%s': %s", game.name, game.exe_path)
+    return game
