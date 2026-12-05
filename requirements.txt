@@ -1,0 +1,3 @@
+# Runtime dependencies: none (standard library only, Tkinter is optional).
+# The only requirement is pytest, used by the test suite.
+pytest>=8.0

@@ -1,0 +1,13 @@
+{
+  "games": [
+    {
+      "name": "Example Game",
+      "game_dir": "D:\\Games\\Example Game",
+      "exe": "ExampleGame.exe",
+      "app_id": 480,
+      "engine": "unity",
+      "use_steamless": true,
+      "use_goldberg": true
+    }
+  ]
+}

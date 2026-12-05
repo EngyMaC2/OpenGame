@@ -1,0 +1,8 @@
+{
+  "steamless_dir": "D:\\OPENGAME\\Steamless-master",
+  "goldberg_dir": "D:\\OPENGAME\\goldberg_emulator-master",
+  "backup_dir": "D:\\OPENGAME\\launcher\\backups",
+  "log_dir": "D:\\OPENGAME\\launcher\\logs",
+  "games_file": "games.json",
+  "steamless_timeout": 180
+}
